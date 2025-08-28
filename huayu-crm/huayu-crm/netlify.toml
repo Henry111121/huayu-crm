@@ -1,0 +1,9 @@
+[build]
+  publish = "."
+  command = ""
+
+# SPA fallback: 所有路径都重定向到 index.html
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

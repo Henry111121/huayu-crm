@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>华玉板簧 CRM 客户管理系统</title>
+    <!-- 使用 Tailwind CSS CDN，这样无需本地构建即可获得美观的样式 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 React 和 ReactDOM 的 UMD 版本 -->
+    <script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <!-- 引入 Babel 用于在浏览器中编译 JSX -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/6.26.0/babel.min.js"></script>
+    <!-- 引入 Recharts 图表库 UMD 版本 -->
+    <script src="https://cdn.jsdelivr.net/npm/recharts/umd/Recharts.js"></script>
+    <style>
+      /* 自定义滚动条样式和面板过渡动画 */
+      ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      ::-webkit-scrollbar-thumb {
+        background-color: rgba(0, 0, 0, 0.3);
+        border-radius: 3px;
+      }
+      .modal-overlay {
+        backdrop-filter: blur(2px);
+      }
+    </style>
+  </head>
+  <body class="bg-gray-50 text-gray-900">
+    <div id="root"></div>
+    <!-- 主应用逻辑；使用 type="text/babel" 让 Babel 在浏览器中即时编译 JSX -->
+    <script type="text/babel">
+      const { useState, useEffect } = React;
+      const { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer } = Recharts;
+
+      // 定义所有可能的来源和阶段，以便统一管理
+      const SOURCES = ["独立站", "阿里", "社媒", "主动"];
+      const STAGES = ["潜在", "已接洽", "已下单", "已回款", "流失"];
+      const CONTACT_METHODS = ["邮件", "电话", "拜访", "线上"];
+
+      // 自定义颜色用于图表；利用 Tailwind 的调色板
+      const CHART_COLORS = ["#3b82f6", "#ef4444", "#22c55e", "#f59e0b", "#10b981", "#6366f1", "#f43f5e"];
+
+      // 导出 CSV 的工具函数
+      function exportToCSV(filename, headers, rows) {
+        const process = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+        const headerLine = headers.map(process).join(',');
+        const lines = rows.map(r => headers.map(h => process(r[h])).join(','));
+        const csvContent = [headerLine, ...lines].join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.setAttribute('download', filename);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
+
+      function App() {
+        // 从本地存储载入数据
+        const [customers, setCustomers] = useState([]);
+        const [follows, setFollows] = useState([]);
+        // 当前选中的标签
+        const [tab, setTab] = useState('dashboard');
+        // 控制表单模态框显示
+        const [showCustomerForm, setShowCustomerForm] = useState(false);
+        const [showFollowForm, setShowFollowForm] = useState(false);
+        // 表单临时存储
+        const [customerForm, setCustomerForm] = useState({ name: '', country: '', source: SOURCES[0], stage: STAGES[0], phone: '', email: '', nextDate: '', notes: '' });
+        const [followForm, setFollowForm] = useState({ customerId: '', date: '', method: CONTACT_METHODS[0], content: '', nextDate: '' });
+        // 用于搜索和筛选
+        const [customerSearch, setCustomerSearch] = useState('');
+        const [stageFilter, setStageFilter] = useState('全部');
+        const [sourceFilter, setSourceFilter] = useState('全部');
+
+        // 初始化数据
+        useEffect(() => {
+          const raw = localStorage.getItem('huayu_crm_data');
+          if (raw) {
+            try {
+              const { customers: cs = [], follows: fs = [] } = JSON.parse(raw);
+              setCustomers(cs);
+              setFollows(fs);
+            } catch (e) {
+              console.error(e);
+            }
+          }
+        }, []);
+        // 数据变化时写入本地存储
+        useEffect(() => {
+          localStorage.setItem('huayu_crm_data', JSON.stringify({ customers, follows }));
+        }, [customers, follows]);
+
+        // 生成唯一 ID
+        const genId = () => Date.now().toString(36) + Math.random().toString(36).substring(2,8);
+
+        // 创建新客户
+        const handleAddCustomer = () => {
+          const id = genId();
+          const entry = { ...customerForm, id, createdAt: new Date().toISOString() };
+          setCustomers([...customers, entry]);
+          setCustomerForm({ name: '', country: '', source: SOURCES[0], stage: STAGES[0], phone: '', email: '', nextDate: '', notes: '' });
+          setShowCustomerForm(false);
+        };
+        // 记录跟进
+        const handleAddFollow = () => {
+          if (!followForm.customerId) return alert('请选择客户');
+          const entry = { ...followForm, id: genId() };
+          setFollows([...follows, entry]);
+          setFollowForm({ customerId: '', date: '', method: CONTACT_METHODS[0], content: '', nextDate: '' });
+          setShowFollowForm(false);
+        };
+        // 更新客户阶段
+        const updateStage = (id, stage) => {
+          setCustomers(customers.map(c => c.id === id ? { ...c, stage } : c));
+        };
+        // 计算仪表数据
+        const totalCustomers = customers.length;
+        const totalOrders = customers.filter(c => c.stage === '已下单' || c.stage === '已回款').length;
+        const totalPaid = customers.filter(c => c.stage === '已回款').length;
+        // 提取渠道分布
+        const channelData = SOURCES.map(src => {
+          const count = customers.filter(c => c.source === src).length;
+          return { name: src, value: count };
+        }).filter(d => d.value > 0);
+        // 阶段分布
+        const stageData = STAGES.map(st => {
+          const count = customers.filter(c => c.stage === st).length;
+          return { name: st, value: count };
+        });
+        // 需要跟进的客户：根据客户设定的 nextDate 或最新的跟进 nextDate
+        const today = new Date().toISOString().split('T')[0];
+        const dueCustomers = customers.filter(c => {
+          let next = c.nextDate;
+          const followNexts = follows.filter(f => f.customerId === c.id).map(f => f.nextDate).filter(Boolean);
+          if (followNexts.length) {
+            followNexts.sort();
+            next = followNexts[0];
+          }
+          return next && next <= today && (c.stage !== '已回款' && c.stage !== '流失');
+        });
+
+        // 根据搜索和筛选过滤客户列表
+        const filteredCustomers = customers.filter(c => {
+          const nameMatch = c.name.toLowerCase().includes(customerSearch.toLowerCase());
+          const stageMatch = stageFilter === '全部' || c.stage === stageFilter;
+          const sourceMatch = sourceFilter === '全部' || c.source === sourceFilter;
+          return nameMatch && stageMatch && sourceMatch;
+        });
+
+        return (
+          <div className="min-h-screen flex flex-col">
+            {/* 顶部栏 */}
+            <header className="flex items-center justify-between bg-white shadow px-4 py-3">
+              <div className="flex items-center space-x-3">
+                <img src="./logo.png" alt="logo" className="h-10 w-auto" />
+                <h1 className="text-2xl font-semibold text-blue-700">华玉板簧 CRM</h1>
+              </div>
+              <nav className="flex space-x-4">
+                <button className={`px-3 py-1 rounded-md ${tab === 'dashboard' ? 'bg-blue-600 text-white' : 'text-blue-600 hover:bg-blue-100'}`} onClick={() => setTab('dashboard')}>看板</button>
+                <button className={`px-3 py-1 rounded-md ${tab === 'customers' ? 'bg-blue-600 text-white' : 'text-blue-600 hover:bg-blue-100'}`} onClick={() => setTab('customers')}>客户</button>
+                <button className={`px-3 py-1 rounded-md ${tab === 'follows' ? 'bg-blue-600 text-white' : 'text-blue-600 hover:bg-blue-100'}`} onClick={() => setTab('follows')}>跟进</button>
+              </nav>
+              <div className="flex space-x-2">
+                <button className="bg-green-500 text-white px-3 py-1 rounded-md" onClick={() => setShowCustomerForm(true)}>新建客户</button>
+                <button className="bg-yellow-500 text-white px-3 py-1 rounded-md" onClick={() => setShowFollowForm(true)}>记录跟进</button>
+              </div>
+            </header>
+            {/* 内容区 */}
+            <main className="flex-1 p-4 overflow-y-auto">
+              {tab === 'dashboard' && (
+                <div className="space-y-6">
+                  {/* 统计卡片 */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="bg-white rounded-lg shadow p-4 flex flex-col text-center">
+                      <div className="text-gray-500">客户总数</div>
+                      <div className="text-3xl font-bold text-blue-600 mt-2">{totalCustomers}</div>
+                    </div>
+                    <div className="bg-white rounded-lg shadow p-4 flex flex-col text-center">
+                      <div className="text-gray-500">已下单</div>
+                      <div className="text-3xl font-bold text-green-600 mt-2">{totalOrders}</div>
+                    </div>
+                    <div className="bg-white rounded-lg shadow p-4 flex flex-col text-center">
+                      <div className="text-gray-500">已回款</div>
+                      <div className="text-3xl font-bold text-purple-600 mt-2">{totalPaid}</div>
+                    </div>
+                  </div>
+                  {/* 待跟进列表 */}
+                  <div className="bg-white rounded-lg shadow p-4">
+                    <h2 className="text-lg font-semibold mb-2">待跟进客户</h2>
+                    {dueCustomers.length === 0 ? <p className="text-gray-500">暂无需跟进的客户</p> : (
+                      <ul className="divide-y divide-gray-200 max-h-60 overflow-y-auto">
+                        {dueCustomers.map(c => (
+                          <li key={c.id} className="py-2 flex justify-between items-center">
+                            <span className="font-medium">{c.name}</span>
+                            <span className="text-sm text-gray-500">来源: {c.source} / 阶段: {c.stage}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  {/* 图表区域 */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div className="bg-white rounded-lg shadow p-4">
+                      <h2 className="text-lg font-semibold mb-2">客户来源分布</h2>
+                      {channelData.length === 0 ? <p className="text-gray-500">暂无数据</p> : (
+                        <div className="h-64">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <PieChart>
+                              <Pie data={channelData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label>
+                                {channelData.map((entry, index) => (
+                                  <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                                ))}
+                              </Pie>
+                              <Tooltip />
+                              <Legend />
+                            </PieChart>
+                          </ResponsiveContainer>
+                        </div>
+                      )}
+                    </div>
+                    <div className="bg-white rounded-lg shadow p-4">
+                      <h2 className="text-lg font-semibold mb-2">客户阶段分布</h2>
+                      {stageData.every(d => d.value === 0) ? <p className="text-gray-500">暂无数据</p> : (
+                        <div className="h-64">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={stageData} margin={{ top: 20, right: 20, left: 0, bottom: 20 }}>
+                              <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+                              <YAxis allowDecimals={false} />
+                              <Tooltip />
+                              <Legend />
+                              <Bar dataKey="value" name="客户数">
+                                {stageData.map((entry, index) => (
+                                  <Cell key={`bar-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                                ))}
+                              </Bar>
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {tab === 'customers' && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap gap-2 items-end">
+                    <input type="text" value={customerSearch} onChange={e => setCustomerSearch(e.target.value)} placeholder="搜索客户名称" className="border rounded px-3 py-1 focus:outline-none focus:ring w-48" />
+                    <select value={sourceFilter} onChange={e => setSourceFilter(e.target.value)} className="border rounded px-2 py-1">
+                      <option value="全部">全部来源</option>
+                      {SOURCES.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                    <select value={stageFilter} onChange={e => setStageFilter(e.target.value)} className="border rounded px-2 py-1">
+                      <option value="全部">全部阶段</option>
+                      {STAGES.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                    <button onClick={() => exportToCSV('客户列表.csv', ['id','name','country','source','stage','phone','email','nextDate','notes'], filteredCustomers)} className="ml-auto bg-blue-500 text-white px-3 py-1 rounded">导出CSV</button>
+                  </div>
+                  <div className="overflow-x-auto bg-white rounded-lg shadow">
+                    <table className="min-w-full divide-y divide-gray-200">
+                      <thead className="bg-gray-50">
+                        <tr>
+                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">名称</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">国家</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">来源</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">阶段</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">电话</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">邮件</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">下次联系</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody className="bg-white divide-y divide-gray-200">
+                        {filteredCustomers.map(c => (
+                          <tr key={c.id} className={(() => {
+                            let next = c.nextDate;
+                            const followNexts = follows.filter(f => f.customerId === c.id).map(f => f.nextDate).filter(Boolean);
+                            if (followNexts.length) followNexts.sort(), next = followNexts[0];
+                            return next && next <= today && c.stage !== '已回款' && c.stage !== '流失' ? 'bg-red-50' : '';
+                          })()}>
+                            <td className="px-3 py-2 whitespace-nowrap text-sm font-medium text-gray-900">{c.name}</td>
+                            <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{c.country}</td>
+                            <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{c.source}</td>
+                            <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">
+                              <select value={c.stage} onChange={e => updateStage(c.id, e.target.value)} className="border rounded px-1 py-0.5 text-sm">
+                                {STAGES.map(s => <option key={s} value={s}>{s}</option>)}
+                              </select>
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{c.phone}</td>
+                            <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{c.email}</td>
+                            <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{c.nextDate}</td>
+                            <td className="px-3 py-2 whitespace-nowrap text-sm text-blue-600 underline cursor-pointer" onClick={() => {
+                              setFollowForm(f => ({ ...f, customerId: c.id }));
+                              setShowFollowForm(true);
+                            }}>跟进</td>
+                          </tr>
+                        ))}
+                        {filteredCustomers.length === 0 && (
+                          <tr>
+                            <td colSpan="8" className="text-center py-3 text-gray-500">没有符合条件的客户</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+              {tab === 'follows' && (
+                <div className="space-y-4">
+                  <div className="flex justify-between items-center">
+                    <h2 className="text-xl font-semibold">跟进记录</h2>
+                    <button onClick={() => exportToCSV('跟进记录.csv', ['id','customerId','date','method','content','nextDate'], follows)} className="bg-blue-500 text-white px-3 py-1 rounded">导出CSV</button>
+                  </div>
+                  <div className="overflow-x-auto bg-white rounded-lg shadow">
+                    <table className="min-w-full divide-y divide-gray-200">
+                      <thead className="bg-gray-50">
+                        <tr>
+                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">客户</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">日期</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">方式</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">内容</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">下次联系</th>
+                        </tr>
+                      </thead>
+                      <tbody className="bg-white divide-y divide-gray-200">
+                        {follows.slice().sort((a,b) => b.date.localeCompare(a.date)).map(f => {
+                          const customer = customers.find(c => c.id === f.customerId);
+                          return (
+                            <tr key={f.id} className={f.nextDate && f.nextDate <= today ? 'bg-red-50' : ''}>
+                              <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{customer ? customer.name : '未知'}</td>
+                              <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{f.date}</td>
+                              <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{f.method}</td>
+                              <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{f.content}</td>
+                              <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{f.nextDate}</td>
+                            </tr>
+                          );
+                        })}
+                        {follows.length === 0 && (
+                          <tr>
+                            <td colSpan="5" className="text-center py-3 text-gray-500">暂无跟进记录</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </main>
+            {/* 创建客户模态框 */}
+            {showCustomerForm && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center modal-overlay bg-black bg-opacity-30">
+                <div className="bg-white rounded-lg shadow-xl w-11/12 sm:w-96 p-4 space-y-3">
+                  <h2 className="text-lg font-semibold">新建客户</h2>
+                  <div className="space-y-2">
+                    <input type="text" value={customerForm.name} onChange={e => setCustomerForm({ ...customerForm, name: e.target.value })} placeholder="客户名称" className="w-full border rounded px-3 py-2" />
+                    <input type="text" value={customerForm.country} onChange={e => setCustomerForm({ ...customerForm, country: e.target.value })} placeholder="国家/地区" className="w-full border rounded px-3 py-2" />
+                    <select value={customerForm.source} onChange={e => setCustomerForm({ ...customerForm, source: e.target.value })} className="w-full border rounded px-3 py-2">
+                      {SOURCES.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                    <select value={customerForm.stage} onChange={e => setCustomerForm({ ...customerForm, stage: e.target.value })} className="w-full border rounded px-3 py-2">
+                      {STAGES.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                    <input type="text" value={customerForm.phone} onChange={e => setCustomerForm({ ...customerForm, phone: e.target.value })} placeholder="电话" className="w-full border rounded px-3 py-2" />
+                    <input type="email" value={customerForm.email} onChange={e => setCustomerForm({ ...customerForm, email: e.target.value })} placeholder="邮箱" className="w-full border rounded px-3 py-2" />
+                    <label className="text-sm text-gray-600">下次联系日期：</label>
+                    <input type="date" value={customerForm.nextDate} onChange={e => setCustomerForm({ ...customerForm, nextDate: e.target.value })} className="w-full border rounded px-3 py-2" />
+                    <textarea value={customerForm.notes} onChange={e => setCustomerForm({ ...customerForm, notes: e.target.value })} placeholder="备注" className="w-full border rounded px-3 py-2" rows="3"></textarea>
+                  </div>
+                  <div className="flex justify-end space-x-2">
+                    <button className="px-3 py-1 rounded bg-gray-200" onClick={() => setShowCustomerForm(false)}>取消</button>
+                    <button className="px-3 py-1 rounded bg-blue-600 text-white" onClick={handleAddCustomer}>保存</button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {/* 跟进记录模态框 */}
+            {showFollowForm && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center modal-overlay bg-black bg-opacity-30">
+                <div className="bg-white rounded-lg shadow-xl w-11/12 sm:w-96 p-4 space-y-3">
+                  <h2 className="text-lg font-semibold">记录跟进</h2>
+                  <div className="space-y-2">
+                    <label className="block text-sm text-gray-600">选择客户：</label>
+                    <select value={followForm.customerId} onChange={e => setFollowForm({ ...followForm, customerId: e.target.value })} className="w-full border rounded px-3 py-2">
+                      <option value="">请选择客户</option>
+                      {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                    <label className="block text-sm text-gray-600">日期：</label>
+                    <input type="date" value={followForm.date} onChange={e => setFollowForm({ ...followForm, date: e.target.value })} className="w-full border rounded px-3 py-2" />
+                    <label className="block text-sm text-gray-600">联系方式：</label>
+                    <select value={followForm.method} onChange={e => setFollowForm({ ...followForm, method: e.target.value })} className="w-full border rounded px-3 py-2">
+                      {CONTACT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
+                    </select>
+                    <textarea value={followForm.content} onChange={e => setFollowForm({ ...followForm, content: e.target.value })} placeholder="沟通内容" className="w-full border rounded px-3 py-2" rows="3"></textarea>
+                    <label className="block text-sm text-gray-600">下次联系日期：</label>
+                    <input type="date" value={followForm.nextDate} onChange={e => setFollowForm({ ...followForm, nextDate: e.target.value })} className="w-full border rounded px-3 py-2" />
+                  </div>
+                  <div className="flex justify-end space-x-2">
+                    <button className="px-3 py-1 rounded bg-gray-200" onClick={() => setShowFollowForm(false)}>取消</button>
+                    <button className="px-3 py-1 rounded bg-blue-600 text-white" onClick={handleAddFollow}>保存</button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      }
+      ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+  </body>
+</html>
