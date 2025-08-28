@@ -4,32 +4,41 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>华玉板簧 CRM 客户管理系统</title>
-    <!-- 使用 Tailwind CSS CDN，这样无需本地构建即可获得美观的样式 -->
+
+    <!-- Tailwind（官方CDN） -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- 引入 React 和 ReactDOM 的 UMD 版本 -->
-    <script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.development.js" crossorigin></script>
-    <script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.development.js" crossorigin></script>
-    <!-- 引入 Babel 用于在浏览器中编译 JSX -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/6.26.0/babel.min.js"></script>
-    <!-- 引入 Recharts 图表库 UMD 版本 -->
-    <script src="https://cdn.jsdelivr.net/npm/recharts/umd/Recharts.js"></script>
+
+    <!-- React 18（主：cdnjs，备：unpkg） -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js" crossorigin></script>
+    <script>
+      window.React || document.write('<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin><\\/script>')
+    </script>
+
+    <!-- ReactDOM 18（主：cdnjs，备：unpkg） -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js" crossorigin></script>
+    <script>
+      window.ReactDOM || document.write('<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin><\\/script>')
+    </script>
+
+    <!-- Recharts（主：unpkg，备：jsDelivr） -->
+    <script src="https://unpkg.com/recharts@2.12.2/umd/Recharts.min.js" crossorigin></script>
+    <script>
+      window.Recharts || document.write('<script src="https://cdn.jsdelivr.net/npm/recharts/umd/Recharts.min.js" crossorigin><\\/script>')
+    </script>
+
+    <!-- Babel（浏览器编译 JSX；使用 7.x 稳定版） -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js" crossorigin></script>
+
     <style>
       /* 自定义滚动条样式和面板过渡动画 */
-      ::-webkit-scrollbar {
-        width: 6px;
-        height: 6px;
-      }
-      ::-webkit-scrollbar-thumb {
-        background-color: rgba(0, 0, 0, 0.3);
-        border-radius: 3px;
-      }
-      .modal-overlay {
-        backdrop-filter: blur(2px);
-      }
+      ::-webkit-scrollbar { width: 6px; height: 6px; }
+      ::-webkit-scrollbar-thumb { background-color: rgba(0, 0, 0, 0.3); border-radius: 3px; }
+      .modal-overlay { backdrop-filter: blur(2px); }
     </style>
   </head>
   <body class="bg-gray-50 text-gray-900">
     <div id="root"></div>
+
     <!-- 主应用逻辑；使用 type="text/babel" 让 Babel 在浏览器中即时编译 JSX -->
     <script type="text/babel">
       const { useState, useEffect } = React;
@@ -83,9 +92,7 @@
               const { customers: cs = [], follows: fs = [] } = JSON.parse(raw);
               setCustomers(cs);
               setFollows(fs);
-            } catch (e) {
-              console.error(e);
-            }
+            } catch (e) { console.error(e); }
           }
         }, []);
         // 数据变化时写入本地存储
@@ -168,8 +175,10 @@
                 <button className="bg-yellow-500 text-white px-3 py-1 rounded-md" onClick={() => setShowFollowForm(true)}>记录跟进</button>
               </div>
             </header>
+
             {/* 内容区 */}
             <main className="flex-1 p-4 overflow-y-auto">
+              {/* 看板 */}
               {tab === 'dashboard' && (
                 <div className="space-y-6">
                   {/* 统计卡片 */}
@@ -187,6 +196,7 @@
                       <div className="text-3xl font-bold text-purple-600 mt-2">{totalPaid}</div>
                     </div>
                   </div>
+
                   {/* 待跟进列表 */}
                   <div className="bg-white rounded-lg shadow p-4">
                     <h2 className="text-lg font-semibold mb-2">待跟进客户</h2>
@@ -201,6 +211,7 @@
                       </ul>
                     )}
                   </div>
+
                   {/* 图表区域 */}
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <div className="bg-white rounded-lg shadow p-4">
@@ -244,6 +255,8 @@
                   </div>
                 </div>
               )}
+
+              {/* 客户列表 */}
               {tab === 'customers' && (
                 <div className="space-y-4">
                   <div className="flex flex-wrap gap-2 items-end">
@@ -275,6 +288,7 @@
                       <tbody className="bg-white divide-y divide-gray-200">
                         {filteredCustomers.map(c => (
                           <tr key={c.id} className={(() => {
+                            const today = new Date().toISOString().split('T')[0];
                             let next = c.nextDate;
                             const followNexts = follows.filter(f => f.customerId === c.id).map(f => f.nextDate).filter(Boolean);
                             if (followNexts.length) followNexts.sort(), next = followNexts[0];
@@ -288,13 +302,6 @@
                                 {STAGES.map(s => <option key={s} value={s}>{s}</option>)}
                               </select>
                             </td>
-                            <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{c.phone}</td>
-                            <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{c.email}</td>
-                            <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{c.nextDate}</td>
-                            <td className="px-3 py-2 whitespace-nowrap text-sm text-blue-600 underline cursor-pointer" onClick={() => {
-                              setFollowForm(f => ({ ...f, customerId: c.id }));
-                              setShowFollowForm(true);
-                            }}>跟进</td>
                           </tr>
                         ))}
                         {filteredCustomers.length === 0 && (
@@ -307,6 +314,8 @@
                   </div>
                 </div>
               )}
+
+              {/* 跟进记录 */}
               {tab === 'follows' && (
                 <div className="space-y-4">
                   <div className="flex justify-between items-center">
@@ -327,6 +336,7 @@
                       <tbody className="bg-white divide-y divide-gray-200">
                         {follows.slice().sort((a,b) => b.date.localeCompare(a.date)).map(f => {
                           const customer = customers.find(c => c.id === f.customerId);
+                          const today = new Date().toISOString().split('T')[0];
                           return (
                             <tr key={f.id} className={f.nextDate && f.nextDate <= today ? 'bg-red-50' : ''}>
                               <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">{customer ? customer.name : '未知'}</td>
@@ -348,6 +358,7 @@
                 </div>
               )}
             </main>
+
             {/* 创建客户模态框 */}
             {showCustomerForm && (
               <div className="fixed inset-0 z-50 flex items-center justify-center modal-overlay bg-black bg-opacity-30">
@@ -375,6 +386,7 @@
                 </div>
               </div>
             )}
+
             {/* 跟进记录模态框 */}
             {showFollowForm && (
               <div className="fixed inset-0 z-50 flex items-center justify-center modal-overlay bg-black bg-opacity-30">
@@ -406,6 +418,7 @@
           </div>
         );
       }
+
       ReactDOM.createRoot(document.getElementById('root')).render(<App />);
     </script>
   </body>
